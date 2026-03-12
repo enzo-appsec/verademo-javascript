@@ -1,0 +1,70 @@
+{
+  "Version": 1,
+  "WorkspaceRootPath": "C:\\Users\\Administrator\\local-repos\\verademo-javascript\\",
+  "Documents": [
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|C:\\Users\\Administrator\\local-repos\\verademo-javascript\\src-app\\commands\\IgnoreCommand.js||{14D17961-FE51-464D-9111-C4AF11D7D99A}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:src-app\\commands\\IgnoreCommand.js||{14D17961-FE51-464D-9111-C4AF11D7D99A}"
+    },
+    {
+      "AbsoluteMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|C:\\Users\\Administrator\\local-repos\\verademo-javascript\\src-app\\controllers\\blabController.js||{14D17961-FE51-464D-9111-C4AF11D7D99A}",
+      "RelativeMoniker": "D:0:0:{A2FE74E1-B743-11D0-AE1A-00A0C90FFFC3}|\u003CMiscFiles\u003E|solutionrelative:src-app\\controllers\\blabController.js||{14D17961-FE51-464D-9111-C4AF11D7D99A}"
+    }
+  ],
+  "DocumentGroupContainers": [
+    {
+      "Orientation": 0,
+      "VerticalTabListWidth": 256,
+      "DocumentGroups": [
+        {
+          "DockedWidth": 200,
+          "SelectedChildIndex": 4,
+          "Children": [
+            {
+              "$type": "Bookmark",
+              "Name": "ST:128:0:{116d2292-e37d-41cd-a077-ebacac4c8cc4}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{ddf4e1f8-3d93-4073-a5cb-af5c5f47e949}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{aa2115a1-9712-457b-9047-dbb71ca2cdd2}"
+            },
+            {
+              "$type": "Bookmark",
+              "Name": "ST:0:0:{1c4feeaa-4718-4aa9-859d-94ce25d182ba}"
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 0,
+              "Title": "IgnoreCommand.js",
+              "DocumentMoniker": "C:\\Users\\Administrator\\local-repos\\verademo-javascript\\src-app\\commands\\IgnoreCommand.js",
+              "RelativeDocumentMoniker": "src-app\\commands\\IgnoreCommand.js",
+              "ToolTip": "C:\\Users\\Administrator\\local-repos\\verademo-javascript\\src-app\\commands\\IgnoreCommand.js",
+              "RelativeToolTip": "src-app\\commands\\IgnoreCommand.js",
+              "ViewState": "AgIAAAAAAAAAAAAAAAAAABkAAAApAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001646|",
+              "WhenOpened": "2025-09-03T17:35:25.792Z",
+              "EditorCaption": ""
+            },
+            {
+              "$type": "Document",
+              "DocumentIndex": 1,
+              "Title": "blabController.js",
+              "DocumentMoniker": "C:\\Users\\Administrator\\local-repos\\verademo-javascript\\src-app\\controllers\\blabController.js",
+              "RelativeDocumentMoniker": "src-app\\controllers\\blabController.js",
+              "ToolTip": "C:\\Users\\Administrator\\local-repos\\verademo-javascript\\src-app\\controllers\\blabController.js",
+              "RelativeToolTip": "src-app\\controllers\\blabController.js",
+              "ViewState": "AgIAAO0AAAAAAAAAAAAqwBwBAAAaAAAAAAAAAA==",
+              "Icon": "ae27a6b0-e345-4288-96df-5eaf394ee369.001646|",
+              "WhenOpened": "2025-09-03T17:35:05.217Z",
+              "EditorCaption": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
