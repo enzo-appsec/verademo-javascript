@@ -211,7 +211,6 @@ stages:
                       --recursive
             env:
               SRCCLR_API_TOKEN: $(srcclr-api-token)
-              SRCCLR_WORKSPACE_SLUG: $(VERACODE_APP_PROFILE)
               SRCCLR_FAIL_ON_CVSS: '7'   # fail build on High+ (CVSS >= 7.0)
 
 # -----------------------------------------------------------------------------
