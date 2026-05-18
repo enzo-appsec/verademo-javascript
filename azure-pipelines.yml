@@ -1,10 +1,12 @@
 # =============================================================================
 # Veracode Policy Scan pipeline for verademo-javascript
-# Flavor: Java API Wrapper JAR (no Azure DevOps Marketplace extension required)
+# Flavor: Veracode CLI Autopackager + Java API Wrapper JAR for UploadAndScan
 #
+# - Build : veracode package (Veracode CLI autopackager)
+#             Auto-detects, compiles, and packages the application
 # - SAST  : java -jar veracode-wrapper.jar -action UploadAndScan
 # - SCA   : SourceClear agent (curl https://download.sourceclear.com/ci.sh | bash)
-# - Flaws : Veracode Findings REST API -> az boards work-item create
+# - Flaws : Veracode Flaw Importer@3 (deduplication and state lifecycle)
 #
 # Prerequisites in Azure DevOps:
 #   1. Create a variable group "Veracode-Credentials" containing:
@@ -16,12 +18,17 @@
 #        - verademo-javascript-integration
 #        - verademo-javascript-prod
 #   3. Grant the build service "Edit work items in this node" on the Area Path
-#      so the flaw importer can create Bugs via the Azure CLI.
+#      so the flaw importer can create Issues via the Veracode Flaw Importer task.
 #
 # Agent requirements (all present on Microsoft-hosted ubuntu-latest):
-#   - JDK 11+, curl, unzip, python3, jq, az CLI
+#   - curl (for Veracode CLI install and SCA agent), JDK 11+
+#
+# Documentation:
+#   - Veracode CLI:     https://docs.veracode.com/r/c_about_veracode_cli
+#   - Autopackager:     https://docs.veracode.com/r/About_auto_packaging
+#   - Package Command:  https://docs.veracode.com/r/veracode_package
+#   - Java API Wrapper: https://docs.veracode.com/r/c_about_wrappers
 # =============================================================================
-
 trigger:
   batch: true
   branches:
@@ -57,22 +64,25 @@ variables:
 
   - name: ARTIFACT_NAME
     value: 'app-package'
-  - name: ZIP_NAME
-    value: 'verademo-javascript.zip'
-  # Pin to a known-good wrapper version in production rather than LATEST.
+  - name: ARTIFACTS_DIR
+    value: '$(Build.ArtifactStagingDirectory)/veracode-artifacts'
+  # (ZIP_NAME removed - veracode package autopackager determines output filenames)
+  # Pin to a known-good wrapper version; used for UploadAndScan in the SAST stage.
   - name: VERACODE_WRAPPER_VERSION
     value: 'LATEST'
 
 stages:
 
 # -----------------------------------------------------------------------------
-# Stage 1: Build & package the upload artifact
+# Stage 1: Package with Veracode CLI Autopackager
+#          veracode package auto-detects the project type, resolves dependencies,
+#          and produces a Veracode-ready artifact — no manual zip required.
 # -----------------------------------------------------------------------------
   - stage: Build
-    displayName: 'Build & Package'
+    displayName: 'Build & Package (Veracode Autopackager)'
     jobs:
       - job: Package
-        displayName: 'npm ci + zip for Veracode'
+        displayName: 'Install deps + veracode package'
         steps:
           - checkout: self
 
@@ -90,31 +100,41 @@ stages:
                 npm ci
 
           - task: Bash@3
-            displayName: 'Zip upload artifact'
+            displayName: 'Install Veracode CLI'
             inputs:
               targetType: 'inline'
               script: |
                 set -euo pipefail
-                mkdir -p "$(Build.ArtifactStagingDirectory)"
-                zip -r "$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)" \
-                  app.js \
-                  bin/ \
-                  routes/ \
-                  views/ \
-                  src-app/ \
-                  package.json \
-                  package-lock.json \
-                  node_modules/ \
-                  -x "node_modules/.cache/*" "**/*.test.js"
-                ls -lh "$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)"
+                curl -fsS https://tools.veracode.com/veracode-cli/install | sh
+                export PATH="$HOME/.veracode-cli:$PATH"
+                echo "##vso[task.setvariable variable=PATH]$HOME/.veracode-cli:$PATH"
+                veracode --version
+
+          - task: Bash@3
+            displayName: 'Package application with Veracode Autopackager'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                export PATH="$HOME/.veracode-cli:$PATH"
+                mkdir -p "$(ARTIFACTS_DIR)"
+                veracode package \
+                  --source "$(Build.SourcesDirectory)" \
+                  --output "$(ARTIFACTS_DIR)" \
+                  --trust \
+                  --verbose
+                echo "--- Veracode packaged artifacts ---"
+                ls -lh "$(ARTIFACTS_DIR)"
 
           - task: PublishPipelineArtifact@1
+            displayName: 'Publish packaged artifact'
             inputs:
-              targetPath: '$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)'
+              targetPath: '$(ARTIFACTS_DIR)'
               artifact: '$(ARTIFACT_NAME)'
 
 # -----------------------------------------------------------------------------
 # Stage 2: SAST Policy Scan via Java API Wrapper
+#          Uploads the artifact from Stage 1 (Veracode autopackager output)
 # -----------------------------------------------------------------------------
   - stage: SAST_Policy_Scan
     displayName: 'Veracode SAST Policy Scan (wrapper)'
@@ -171,7 +191,7 @@ stages:
                   -appname "${{ variables.VERACODE_APP_PROFILE }}" \
                   -createprofile true \
                   -version "$(Build.BuildNumber)-$(BRANCH_NAME)" \
-                  -filepath "$(Pipeline.Workspace)/$(ARTIFACT_NAME)/$(ZIP_NAME)" \
+                  -filepath "$(find "$(Pipeline.Workspace)/$(ARTIFACT_NAME)" -name '*.zip' | head -1)" \
                   -scantimeout 120
                 # Non-zero exit from -action UploadAndScan fails the stage,
                 # which is how policy failures break the build.
