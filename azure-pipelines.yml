@@ -305,7 +305,7 @@ stages:
 
                   az boards work-item create \
                     --title "$title" \
-                    --type "Bug" \
+                    --type "Issue" \
                     --description "$body" \
                     --fields "System.Tags=veracode;veracode-policy;$(BRANCH_NAME)" \
                     --output none
