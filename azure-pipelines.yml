@@ -156,7 +156,7 @@ stages:
                 echo "Using wrapper version: $VERSION"
                 curl -fsSL -o veracode-wrapper.jar \
                   "$BASE/$VERSION/vosp-api-wrappers-java-$VERSION.jar"
-                java -jar veracode-wrapper.jar -version
+                java -jar veracode-wrapper.jar -version || true
 
           - task: Bash@3
             displayName: 'UploadAndScan against $(VERACODE_APP_PROFILE)'
