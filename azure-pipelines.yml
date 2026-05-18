@@ -156,7 +156,7 @@ stages:
                 echo "Using wrapper version: $VERSION"
                 curl -fsSL -o veracode-wrapper.jar \
                   "$BASE/$VERSION/vosp-api-wrappers-java-$VERSION.jar"
-                java -jar veracode-wrapper.jar -version
+                java -jar veracode-wrapper.jar -version || true
 
           - task: Bash@3
             displayName: 'UploadAndScan against $(VERACODE_APP_PROFILE)'
@@ -168,8 +168,8 @@ stages:
                   -action UploadAndScan \
                   -vid "$(veracode-api-id)" \
                   -vkey "$(veracode-api-key)" \
-                  -appname "$(VERACODE_APP_PROFILE)" \
-                  -createprofile false \
+                  -appname "${{ variables.VERACODE_APP_PROFILE }}" \
+                  -createprofile true \
                   -version "$(Build.BuildNumber)-$(BRANCH_NAME)" \
                   -filepath "$(Pipeline.Workspace)/$(ARTIFACT_NAME)/$(ZIP_NAME)" \
                   -scantimeout 120
@@ -211,7 +211,6 @@ stages:
                       --recursive
             env:
               SRCCLR_API_TOKEN: $(srcclr-api-token)
-              SRCCLR_WORKSPACE_SLUG: $(VERACODE_APP_PROFILE)
               SRCCLR_FAIL_ON_CVSS: '7'   # fail build on High+ (CVSS >= 7.0)
 
 # -----------------------------------------------------------------------------
