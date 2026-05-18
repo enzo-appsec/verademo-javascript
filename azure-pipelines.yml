@@ -105,9 +105,11 @@ stages:
               targetType: 'inline'
               script: |
                 set -euo pipefail
+                export VERACODE_CLI_HOME="$HOME/.veracode-cli"
+                mkdir -p "$VERACODE_CLI_HOME"
                 curl -fsS https://tools.veracode.com/veracode-cli/install | sh
-                export PATH="$HOME/.veracode-cli:$PATH"
-                echo "##vso[task.setvariable variable=PATH]$HOME/.veracode-cli:$PATH"
+                export PATH="$VERACODE_CLI_HOME:$PATH"
+                echo "##vso[task.setvariable variable=PATH;issecret=false]$VERACODE_CLI_HOME:$PATH"
                 veracode --version
 
           - task: Bash@3
@@ -125,6 +127,9 @@ stages:
                   --verbose
                 echo "--- Veracode packaged artifacts ---"
                 ls -lh "$(ARTIFACTS_DIR)"
+            env:
+              VERACODE_API_KEY_ID: $(VERACODE_API_KEY_ID)
+              VERACODE_API_KEY_SECRET: $(VERACODE_API_KEY_SECRET)
 
           - task: PublishPipelineArtifact@1
             displayName: 'Publish packaged artifact'
