@@ -9,7 +9,6 @@ const path = require('path');
 const image_dir = path.join(__dirname, '../../resources/images/');
 const User = require('../utils/User.js');
 const util = require('util');
-const safeEval = require('safe-eval');
 const isSlug = require('validator/lib/isSlug');
 
 async function showLogin(req, res) {
@@ -81,20 +80,13 @@ async function processLogin(req, res) {
 		}
 
 		try {
-			/* START BAD CODE */
-			// Execute the query
-			console.log("Creating the Statement");
-const sqlQuery = "select username, password, password_hint, created_at, last_login, \
-real_name, blab_name from users where username=$1 \
-and password=$2;"
-console.log("Execute the Statement");
-const result = await dbconnector.query(sqlQuery, [username, crypto.createHash('md5').update(password).digest("hex")]);
-			/* END BAD CODE */
-			/* START GOOD CODE */
-			// const sqlQuery = "select * from users where username=? and password=?;";
-			// console.log("Executing the PreparedStatement");
-			// const result = await dbconnector.query([username, crypto.createHash('md5').update(password).digest("hex")]);
-			/* END GOOD CODE */
+			console.log("Executing parameterized PreparedStatement");
+			const sqlQuery = "select username, password, password_hint, created_at, last_login, \
+real_name, blab_name from users where username=? and password=?;";
+			const result = await dbconnector.query(
+				sqlQuery,
+				[username, crypto.createHash('sha256').update(password).digest("hex")]
+			);
 
 			// Did we find exactly 1 user that matched?
 			if (result.length == 1) {
@@ -281,8 +273,8 @@ async function processRegister(req, res)
 	try {
 		console.log(isSlug(username) ? "Username is slug" : "Username is not slug");
 
-		let sql = "SELECT username FROM users WHERE username = '" + username + "'";
-		let result = await dbconnector.query(sql);
+		let sql = "SELECT username FROM users WHERE username = ?";
+		let result = await dbconnector.query(sql, [username]);
 		if (result.length != 0) {
 			res.locals.error = "Username '" + username + "' already exists!"
 			return res.render('register');
@@ -318,47 +310,36 @@ async function processRegisterFinish(req, res) {
 	}
 
 	try {
-		// /* START EXAMPLE VULNERABILITY */
-		// // Execute the query
-		mysqlCurrentDateTime = moment().format("YYYY-MM-DD HH:mm:ss")
+		const mysqlCurrentDateTime = moment().format("YYYY-MM-DD HH:mm:ss");
+		const passwordHash = crypto.createHash('sha256').update(password).digest("hex");
+		const totpSecret = speakeasy.generateSecret({ length: 20 }).base32;
 
-		let query = "insert into users (username, password, totp_secret, created_at, real_name, blab_name) values(";
-		query += "'" + username + "',";
-		query += "'" + crypto.createHash('md5').update(password).digest("hex") + "',";
-		query += "'" + speakeasy.generateSecret({ length: 20 }).base32 + "',";
-		query += "'" + mysqlCurrentDateTime + "',";
-		query += "'" + realName + "',";
-		query += "'" + blabName + "'";
-		query += ");";
-		// START BAD CODE
-		console.log(query);
-		// END BAD CODE 
-
-		await dbconnector.query(query);
+		const insertSql = "insert into users (username, password, totp_secret, created_at, real_name, blab_name) " +
+			"values (?, ?, ?, ?, ?, ?);";
+		await dbconnector.query(
+			insertSql,
+			[username, passwordHash, totpSecret, mysqlCurrentDateTime, realName, blabName]
+		);
 		req.session.username = username;
-		
-		// /* END EXAMPLE VULNERABILITY */
-
-		// emailUser(username);
 	} catch (err) {
 		console.error(err);
 	}
 
-	return res.redirect("login?username=" + username);
+	return res.redirect("login?username=" + encodeURIComponent(username));
 }
 
 function emailUser(username) {
 	var transporter = nodemailer.createTransport({
-		service: 'veracode',
+		service: process.env.SMTP_SERVICE || 'veracode',
 		auth: {
-			user:'verademo@veracode.com',
-			pass: 'password'
+			user: process.env.SMTP_USER,
+			pass: process.env.SMTP_PASSWORD
 		}
 	});
 
 	var message = {
-		from: 'verademo@veracode.com',
-		to: 'admin@example.com',
+		from: process.env.SMTP_USER,
+		to: process.env.ADMIN_EMAIL || 'admin@example.com',
 		subject: 'Account Registration',
 		text: `A new VeraDemo user registered: ${username}`
 	}
@@ -642,16 +623,17 @@ async function downloadImage(req, res) {
 
 async function createFromRequest(req) {
 	const cookie = req.cookies.user;
-	try {
-		console.log("Username is: " + await safeEval(atob(cookie)).username);
-	} catch (err) {
-		console.log("No user cookie.");
+	if (!cookie) {
+		return null;
 	}
-    if (!cookie) {
-        return null;
-    }
-    const user = JSON.parse(atob(cookie));
-    return user;
+	try {
+		const user = JSON.parse(atob(cookie));
+		console.log("Username is: " + user.username);
+		return user;
+	} catch (err) {
+		console.log("Invalid user cookie.");
+		return null;
+	}
 }
 
 async function updateInResponse(currentUser, res) {

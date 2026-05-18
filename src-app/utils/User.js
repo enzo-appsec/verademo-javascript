@@ -4,7 +4,7 @@ const speakeasy = require('speakeasy');
 class User {
     constructor(username, password, dateCreated, lastLogin, blabName,realName) {
         this.username = username;
-        this.password = crypto.createHash('md5').update(password).digest("hex");
+        this.password = crypto.createHash('sha256').update(password).digest("hex");
         this.password_hint = username;
         this.totpSecret = speakeasy.generateSecret({ length: 20 }).base32;
         this.dateCreated = dateCreated;

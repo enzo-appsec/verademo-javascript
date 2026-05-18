@@ -82,3 +82,17 @@ Also see the `docs` folder for in-depth explanations of the various exploits exp
 - ExpressJS (4.19.2)
 - MariaDB (10.6.2)
 
+
+
+## Branch: prod
+
+Production branch — released, scanned, policy-compliant baseline. The intentional vulnerabilities present on `main` have been remediated here:
+
+- All `db.query()` calls use parameterized placeholders (no string concatenation).
+- Password hashing migrated from MD5 to SHA-256.
+- `process.exec()` in `toolsController` replaced with `execFile` + an allowlist of fortune-file names.
+- The `safe-eval` package removed; the user-cookie path now uses `JSON.parse`.
+- Hardcoded SMTP credentials, session secret, and other config now read from environment variables (see `.env.example`).
+- Vulnerable transitive deps bumped: axios 0.18 → 1.7, lodash 4.17.15 → 4.17.21, multer 1.x → 2.x, doc-path 2.1.1 → 4.1.1, validator 13.5.2 → 13.12. `swig` (unused) removed.
+
+This branch is the steady-state baseline scanned against the `verademo-javascript-prod` Veracode app profile under the strict policy.

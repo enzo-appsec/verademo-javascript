@@ -75,24 +75,22 @@ async function fortune(fortuneFile) {
         console.log(fortuneRiddle.RiddleData())
         return fortuneRiddle.RiddleData();
     } else {
-        return new Promise((resolve, reject) => {
-            let cmd = "fortune " + fortuneFile;
-            let output=""
-            try{
-                process.exec(cmd,(error, stdout, stderr) => {
-                    if (error) {
-                      console.error(`exec error: ${error}`);
-                      reject(output);
-                    }
-                    resolve(stdout)
-                });
+        // Only allow a known-good allowlist of fortune-file names to be passed
+        // as an argv (no shell), preventing command-injection via fortuneFile.
+        const ALLOWED_FORTUNE_FILES = new Set(['fortunes', 'riddles', 'literature', 'wisdom']);
+        return new Promise((resolve) => {
+            if (!ALLOWED_FORTUNE_FILES.has(fortuneFile)) {
+                console.warn(`Rejected non-allowlisted fortune file: ${fortuneFile}`);
+                return resolve("");
             }
-            catch(err)
-            {
-                console.log(err);
-                resolve(output);
-            }
-        })
+            const child = process.execFile('fortune', [fortuneFile], (error, stdout) => {
+                if (error) {
+                    console.error(`execFile error: ${error}`);
+                    return resolve("");
+                }
+                resolve(stdout);
+            });
+        });
     }
 }
 

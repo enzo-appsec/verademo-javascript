@@ -4,13 +4,11 @@ var createError = require('http-errors');
 var express = require('express');
 
 var path = require('path');
-var axios = require('axios');
 var cookieParser = require('cookie-parser');
 var logger = require('morgan');
 const Handlebars = require('hbs')
 var session = require('express-session');
 var indexRouter = require('./routes/index');
-const safeEval = require('safe-eval');
 var app = express();
 
 const PORT = process.env.PORT || '3000';
@@ -34,7 +32,15 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'resources')));
-app.use(session({secret: "secret", saveUninitialized: true, resave: true}));
+if (!process.env.SESSION_SECRET) {
+  throw new Error('SESSION_SECRET environment variable is required');
+}
+app.use(session({
+  secret: process.env.SESSION_SECRET,
+  saveUninitialized: false,
+  resave: false,
+  cookie: { httpOnly: true, sameSite: 'lax' }
+}));
 
 app.use('/', indexRouter);
 
