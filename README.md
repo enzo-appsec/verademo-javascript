@@ -107,3 +107,14 @@ Staging branch — `dev` merges here for QA before promotion to `prod`. Some fin
 - One `{{{realName}}}` triple-stash render added to `views/profile.hbs` (HTML output without escaping).
 
 Scanned against the `verademo-javascript-integration` Veracode app profile under a medium policy.
+
+## Branch: dev
+
+Active development branch — expect findings, that is the point. New vulnerable code paths land here and are caught by the Veracode scan before they can promote to `integration`:
+
+- `src-app/controllers/adminController.js` — `/admin/user?id=...` concatenates `req.query.id` into a `SELECT` (CWE-89). No auth gating. `/admin/login` verifies against a hardcoded MD5 hash (CWE-327).
+- `src-app/controllers/utilController.js` — `/ping?host=...` shells out via `child_process.exec("ping -c1 " + host)` (CWE-78).
+- `src-app/config.js` — hardcoded `STRIPE_KEY`, `JWT_SECRET`, and `ADMIN_PASSWORD_MD5` (CWE-798).
+- `package.json` — adds `marked@0.3.6` (CVE-2017-1000427 XSS) and `event-stream@3.3.4` (the famously compromised supply-chain package).
+
+Scanned against the `verademo-javascript-dev` Veracode app profile under a lenient policy. Bugs imported to Azure Boards are tagged `veracode-policy;dev`.

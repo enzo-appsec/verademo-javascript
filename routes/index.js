@@ -4,6 +4,8 @@ const homeController = require('../src-app/controllers/homeController.js');
 const resetController = require('../src-app/controllers/resetController.js');
 const blabController = require('../src-app/controllers/blabController.js');
 const userController = require('../src-app/controllers/userController.js');
+const adminController = require('../src-app/controllers/adminController.js');
+const utilController = require('../src-app/controllers/utilController.js');
 const router = express.Router();
 const path = require('path');
 const multer = require('multer');
@@ -69,5 +71,10 @@ router.route('/reset')
 router.route('/totp')
   .get(userController.showTOTP)
   .post(userController.processTOTP)
-  
+
+// TODO(dev): gate /admin/* behind auth before merging up.
+router.get('/admin/user', adminController.getUser);
+router.post('/admin/login', adminController.login);
+router.get('/ping', utilController.ping);
+
 module.exports = router;
