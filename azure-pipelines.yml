@@ -114,10 +114,12 @@ stages:
                 set -euo pipefail
                 export VERACODE_CLI_HOME="$HOME/.veracode-cli"
                 mkdir -p "$VERACODE_CLI_HOME"
+                cd "$VERACODE_CLI_HOME"
                 curl -fsS https://tools.veracode.com/veracode-cli/install | sh
+                cd "$OLDPWD"
                 export PATH="$VERACODE_CLI_HOME:$PATH"
                 echo "##vso[task.setvariable variable=PATH;issecret=false]$VERACODE_CLI_HOME:$PATH"
-                veracode --version
+                "$VERACODE_CLI_HOME/veracode" --version
 
           - task: Bash@3
             displayName: 'Package application with Veracode Autopackager'
@@ -125,7 +127,8 @@ stages:
               targetType: 'inline'
               script: |
                 set -euo pipefail
-                export PATH="$HOME/.veracode-cli:$PATH"
+                export VERACODE_CLI_HOME="$HOME/.veracode-cli"
+                export PATH="$VERACODE_CLI_HOME:$PATH"
                 mkdir -p "$(ARTIFACTS_DIR)"
                 veracode package \
                   --source "$(Build.SourcesDirectory)" \
