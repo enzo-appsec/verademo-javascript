@@ -214,7 +214,8 @@ stages:
               SRCCLR_FAIL_ON_CVSS: '7'   # fail build on High+ (CVSS >= 7.0)
 
 # -----------------------------------------------------------------------------
-# Stage 4: Pull policy-violating findings via REST API and create ADO Bugs
+# Stage 4: Import policy-violating findings into Azure Boards via Veracode
+#          Flaw Importer (handles deduplication & state lifecycle natively).
 #          Runs even when SAST stage failed on policy.
 # -----------------------------------------------------------------------------
   - stage: Import_Flaws
@@ -223,93 +224,24 @@ stages:
     condition: succeededOrFailed()
     jobs:
       - job: FlawImporter
-        displayName: 'REST API -> az boards work-item create'
+        displayName: 'Veracode Flaw Importer'
         steps:
           - checkout: none
 
-          - task: UsePythonVersion@0
+          - task: Veracode Flaw Importer@3
+            displayName: 'Import findings into Azure Boards'
             inputs:
-              versionSpec: '3.11'
-
-          - task: Bash@3
-            displayName: 'Fetch findings from Veracode REST API'
-            inputs:
-              targetType: 'inline'
-              script: |
-                set -euo pipefail
-                pip install --quiet veracode-api-signing requests
-                python - <<'PY' > findings.json
-                import os, sys, requests
-                from veracode_api_signing.plugin_requests import RequestsAuthPluginVeracodeHMAC
-
-                app = os.environ["APP_PROFILE"]
-                auth = RequestsAuthPluginVeracodeHMAC()
-
-                # 1) Resolve app GUID by exact name
-                r = requests.get(
-                    "https://api.veracode.com/appsec/v1/applications",
-                    params={"name": app},
-                    auth=auth, timeout=60,
-                )
-                r.raise_for_status()
-                apps = r.json().get("_embedded", {}).get("applications", [])
-                match = next((a for a in apps if a["profile"]["name"] == app), None)
-                if not match:
-                    print(f"App profile '{app}' not found", file=sys.stderr); sys.exit(1)
-                guid = match["guid"]
-
-                # 2) Pull policy-violating static findings from the latest scan
-                r = requests.get(
-                    f"https://api.veracode.com/appsec/v2/applications/{guid}/findings",
-                    params={
-                        "scan_type": "STATIC",
-                        "violates_policy": "TRUE",
-                        "size": 500,
-                    },
-                    auth=auth, timeout=120,
-                )
-                r.raise_for_status()
-                print(r.text)
-                PY
-            env:
-              APP_PROFILE: $(VERACODE_APP_PROFILE)
-              VERACODE_API_KEY_ID: $(veracode-api-id)
-              VERACODE_API_KEY_SECRET: $(veracode-api-key)
-
-          - task: Bash@3
-            displayName: 'Create Azure Boards Bugs from findings'
-            inputs:
-              targetType: 'inline'
-              script: |
-                set -euo pipefail
-                az devops configure --defaults \
-                  organization="$(System.CollectionUri)" \
-                  project="$(System.TeamProject)"
-
-                COUNT=$(jq '._embedded.findings | length // 0' findings.json)
-                echo "Importing $COUNT policy-violating findings..."
-
-                jq -c '._embedded.findings[]?' findings.json | while read -r f; do
-                  cwe_id=$(echo "$f"  | jq -r '.finding_details.cwe.id // "UNKNOWN"')
-                  cwe_nm=$(echo "$f"  | jq -r '.finding_details.cwe.name // "Veracode finding"')
-                  sev=$(echo    "$f"  | jq -r '.finding_details.severity // 0')
-                  file=$(echo   "$f"  | jq -r '.finding_details.file_path // "unknown"')
-                  line=$(echo   "$f"  | jq -r '.finding_details.file_line_number // 0')
-                  desc=$(echo   "$f"  | jq -r '.description // .finding_details.cwe.name')
-
-                  title="Veracode CWE-${cwe_id}: ${cwe_nm} (${file}:${line})"
-                  body="<p><b>App:</b> $(VERACODE_APP_PROFILE)<br/>"
-                  body+="<b>Branch:</b> $(BRANCH_NAME)<br/>"
-                  body+="<b>Severity:</b> ${sev}<br/>"
-                  body+="<b>File:</b> ${file}:${line}</p><hr/><p>${desc}</p>"
-
-                  az boards work-item create \
-                    --title "$title" \
-                    --type "Bug" \
-                    --description "$body" \
-                    --fields "System.Tags=veracode;veracode-policy;$(BRANCH_NAME)" \
-                    --output none
-                done
-                echo "Flaw import complete."
-            env:
-              AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
+              ConnectionDetailsSelection: 'Credentials'
+              apiId: $(veracode-api-id)
+              apiKey: $(veracode-api-key)
+              veracodeAppProfile: '${{ variables.VERACODE_APP_PROFILE }}'
+              scanType: 'Static, SCA'
+              importType: 'All Flaws Violating Policy'
+              workItemType: 'Issue'
+              area: '$(System.TeamProject)'
+              addCweAsATag: true
+              addScanNameAsATag: true
+              addScanTypeTag: true
+              addSeverityTag: true
+              foundInBuild: true
+              flawImportLimit: '1000'
