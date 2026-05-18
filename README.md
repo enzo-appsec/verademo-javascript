@@ -96,3 +96,14 @@ Production branch — released, scanned, policy-compliant baseline. The intentio
 - Vulnerable transitive deps bumped: axios 0.18 → 1.7, lodash 4.17.15 → 4.17.21, multer 1.x → 2.x, doc-path 2.1.1 → 4.1.1, validator 13.5.2 → 13.12. `swig` (unused) removed.
 
 This branch is the steady-state baseline scanned against the `verademo-javascript-prod` Veracode app profile under the strict policy.
+
+## Branch: integration
+
+Staging branch — `dev` merges here for QA before promotion to `prod`. Some findings persist here that would block under the prod policy but pass under the looser integration policy:
+
+- `lodash` re-pinned to `4.17.20` (prototype pollution — CVE-2020-8203).
+- `axios` re-pinned to `0.21.0` (SSRF — CVE-2020-28168).
+- One unparameterized `SELECT` re-introduced in `processRegister` (`username` concatenated into the query string).
+- One `{{{realName}}}` triple-stash render added to `views/profile.hbs` (HTML output without escaping).
+
+Scanned against the `verademo-javascript-integration` Veracode app profile under a medium policy.

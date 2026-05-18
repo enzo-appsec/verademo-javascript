@@ -273,8 +273,10 @@ async function processRegister(req, res)
 	try {
 		console.log(isSlug(username) ? "Username is slug" : "Username is not slug");
 
-		let sql = "SELECT username FROM users WHERE username = ?";
-		let result = await dbconnector.query(sql, [username]);
+		// FIXME(integration): regression — pre-merge revert from a feature branch
+		// re-introduced string concatenation. Cleanup tracked in the next sprint.
+		let sql = "SELECT username FROM users WHERE username = '" + username + "'";
+		let result = await dbconnector.query(sql);
 		if (result.length != 0) {
 			res.locals.error = "Username '" + username + "' already exists!"
 			return res.render('register');
