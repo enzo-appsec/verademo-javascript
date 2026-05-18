@@ -1,33 +1,40 @@
 # =============================================================================
-# Veracode Policy Scan pipeline for verademo-javascript
-# Flavor: Veracode CLI Autopackager + Java API Wrapper JAR for UploadAndScan
+# veracode policy scan pipeline for verademo-javascript
+# flavor: veracode cli autopackager + java api wrapper jar for uploadandscan
 #
-# - Build : veracode package (Veracode CLI autopackager)
-#             Auto-detects, compiles, and packages the application
-# - SAST  : java -jar veracode-wrapper.jar -action UploadAndScan
-# - SCA   : SourceClear agent (curl https://download.sourceclear.com/ci.sh | bash)
-# - Flaws : Veracode Flaw Importer@3 (deduplication and state lifecycle)
+# - build : veracode package (veracode cli autopackager)
+#             auto-detects, compiles, and packages the application
+# - sast  : java -jar veracode-wrapper.jar -action uploadandscan
+# - sca   : sourceclear agent (curl https://download.sourceclear.com/ci.sh | bash)
+# - flaws : veracode flaw importer@3 (deduplication and state lifecycle)
 #
-# Prerequisites in Azure DevOps:
-#   1. Create a variable group "Veracode-Credentials" containing:
-#        - veracode-api-id     (Veracode API ID)
-#        - veracode-api-key    (Veracode API Key, marked secret)
-#        - srcclr-api-token    (Veracode SCA agent token, marked secret)
-#   2. Create three app profiles in the Veracode platform:
+# prerequisites in azure devops:
+#   1. create a variable group "veracode-credentials" containing:
+#        - veracode_api_key_id     (veracode cli api key id)
+#        - veracode_api_key_secret (veracode cli api key secret, marked secret)
+#        - veracode-api-id         (java api wrapper id)
+#        - veracode-api-key        (java api wrapper key, marked secret)
+#        - srcclr-api-token        (veracode sca agent token, marked secret)
+#
+#   2. app profiles are managed automatically by the -createprofile true flag in
+#      the uploadandscan action - if a profile named by -appname does not exist,
+#      the wrapper creates it. no manual profile setup is needed in the platform.
+#      the three profiles used are:
 #        - verademo-javascript-dev
 #        - verademo-javascript-integration
 #        - verademo-javascript-prod
-#   3. Grant the build service "Edit work items in this node" on the Area Path
-#      so the flaw importer can create Issues via the Veracode Flaw Importer task.
 #
-# Agent requirements (all present on Microsoft-hosted ubuntu-latest):
-#   - curl (for Veracode CLI install and SCA agent), JDK 11+
+#   3. grant the build service "edit work items in this node" on the area path
+#      so the flaw importer can create issues via the veracode flaw importer task.
 #
-# Documentation:
-#   - Veracode CLI:     https://docs.veracode.com/r/c_about_veracode_cli
-#   - Autopackager:     https://docs.veracode.com/r/About_auto_packaging
-#   - Package Command:  https://docs.veracode.com/r/veracode_package
-#   - Java API Wrapper: https://docs.veracode.com/r/c_about_wrappers
+# agent requirements (all present on microsoft-hosted ubuntu-latest):
+#   - curl (for veracode cli install and sca agent), jdk 11+
+#
+# documentation:
+#   - veracode cli:     https://docs.veracode.com/r/c_about_veracode_cli
+#   - autopackager:     https://docs.veracode.com/r/about_auto_packaging
+#   - package command:  https://docs.veracode.com/r/veracode_package
+#   - java api wrapper: https://docs.veracode.com/r/c_about_wrappers
 # =============================================================================
 trigger:
   batch: true
