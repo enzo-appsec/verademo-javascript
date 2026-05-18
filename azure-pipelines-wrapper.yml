@@ -1,0 +1,316 @@
+# =============================================================================
+# Veracode Policy Scan pipeline for verademo-javascript
+# Flavor: Java API Wrapper JAR (no Azure DevOps Marketplace extension required)
+#
+# - SAST  : java -jar veracode-wrapper.jar -action UploadAndScan
+# - SCA   : SourceClear agent (curl https://download.sourceclear.com/ci.sh | bash)
+# - Flaws : Veracode Findings REST API -> az boards work-item create
+#
+# Prerequisites in Azure DevOps:
+#   1. Create a variable group "Veracode-Credentials" containing:
+#        - veracode-api-id     (Veracode API ID)
+#        - veracode-api-key    (Veracode API Key, marked secret)
+#        - srcclr-api-token    (Veracode SCA agent token, marked secret)
+#   2. Create three app profiles in the Veracode platform:
+#        - verademo-javascript-dev
+#        - verademo-javascript-integration
+#        - verademo-javascript-prod
+#   3. Grant the build service "Edit work items in this node" on the Area Path
+#      so the flaw importer can create Bugs via the Azure CLI.
+#
+# Agent requirements (all present on Microsoft-hosted ubuntu-latest):
+#   - JDK 11+, curl, unzip, python3, jq, az CLI
+# =============================================================================
+
+trigger:
+  batch: true
+  branches:
+    include:
+      - prod
+      - integration
+      - dev
+  paths:
+    exclude:
+      - '**/*.md'
+      - 'docs/**'
+
+pr: none
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: Veracode-Credentials
+
+  - name: BRANCH_NAME
+    value: $(Build.SourceBranchName)
+
+  - ${{ if eq(variables['Build.SourceBranchName'], 'prod') }}:
+    - name: VERACODE_APP_PROFILE
+      value: 'verademo-javascript-prod'
+  - ${{ if eq(variables['Build.SourceBranchName'], 'integration') }}:
+    - name: VERACODE_APP_PROFILE
+      value: 'verademo-javascript-integration'
+  - ${{ if eq(variables['Build.SourceBranchName'], 'dev') }}:
+    - name: VERACODE_APP_PROFILE
+      value: 'verademo-javascript-dev'
+
+  - name: ARTIFACT_NAME
+    value: 'app-package'
+  - name: ZIP_NAME
+    value: 'verademo-javascript.zip'
+  # Pin to a known-good wrapper version in production rather than LATEST.
+  - name: VERACODE_WRAPPER_VERSION
+    value: 'LATEST'
+
+stages:
+
+# -----------------------------------------------------------------------------
+# Stage 1: Build & package the upload artifact
+# -----------------------------------------------------------------------------
+  - stage: Build
+    displayName: 'Build & Package'
+    jobs:
+      - job: Package
+        displayName: 'npm ci + zip for Veracode'
+        steps:
+          - checkout: self
+
+          - task: NodeTool@0
+            displayName: 'Use Node.js 20'
+            inputs:
+              versionSpec: '20.x'
+
+          - task: Bash@3
+            displayName: 'Install dependencies'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                npm ci
+
+          - task: Bash@3
+            displayName: 'Zip upload artifact'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                mkdir -p "$(Build.ArtifactStagingDirectory)"
+                zip -r "$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)" \
+                  app.js \
+                  bin/ \
+                  routes/ \
+                  views/ \
+                  src-app/ \
+                  package.json \
+                  package-lock.json \
+                  node_modules/ \
+                  -x "node_modules/.cache/*" "**/*.test.js"
+                ls -lh "$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)"
+
+          - task: PublishPipelineArtifact@1
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)'
+              artifact: '$(ARTIFACT_NAME)'
+
+# -----------------------------------------------------------------------------
+# Stage 2: SAST Policy Scan via Java API Wrapper
+# -----------------------------------------------------------------------------
+  - stage: SAST_Policy_Scan
+    displayName: 'Veracode SAST Policy Scan (wrapper)'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - job: UploadAndScan
+        displayName: 'Upload to $(VERACODE_APP_PROFILE)'
+        timeoutInMinutes: 120
+        steps:
+          - checkout: none
+
+          - task: DownloadPipelineArtifact@2
+            inputs:
+              artifact: '$(ARTIFACT_NAME)'
+              path: '$(Pipeline.Workspace)/$(ARTIFACT_NAME)'
+
+          - task: JavaToolInstaller@0
+            displayName: 'Use JDK 11'
+            inputs:
+              versionSpec: '11'
+              jdkArchitectureOption: 'x64'
+              jdkSourceOption: 'PreInstalled'
+
+          - task: Bash@3
+            displayName: 'Download Veracode Java API Wrapper'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                # Resolve LATEST against Maven Central metadata.
+                BASE='https://repo1.maven.org/maven2/com/veracode/vosp/api/wrappers/vosp-api-wrappers-java'
+                if [ "$(VERACODE_WRAPPER_VERSION)" = "LATEST" ]; then
+                  VERSION=$(curl -sSL "$BASE/maven-metadata.xml" \
+                    | grep -oP '(?<=<release>)[^<]+' | head -1)
+                else
+                  VERSION="$(VERACODE_WRAPPER_VERSION)"
+                fi
+                echo "Using wrapper version: $VERSION"
+                curl -fsSL -o veracode-wrapper.jar \
+                  "$BASE/$VERSION/vosp-api-wrappers-java-$VERSION.jar"
+                java -jar veracode-wrapper.jar -version
+
+          - task: Bash@3
+            displayName: 'UploadAndScan against $(VERACODE_APP_PROFILE)'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                java -jar veracode-wrapper.jar \
+                  -action UploadAndScan \
+                  -vid "$(veracode-api-id)" \
+                  -vkey "$(veracode-api-key)" \
+                  -appname "$(VERACODE_APP_PROFILE)" \
+                  -createprofile false \
+                  -version "$(Build.BuildNumber)-$(BRANCH_NAME)" \
+                  -filepath "$(Pipeline.Workspace)/$(ARTIFACT_NAME)/$(ZIP_NAME)" \
+                  -scantimeout 120
+                # Non-zero exit from -action UploadAndScan fails the stage,
+                # which is how policy failures break the build.
+
+# -----------------------------------------------------------------------------
+# Stage 3: SCA Agent-Based Scan via srcclr (parallel with SAST)
+# -----------------------------------------------------------------------------
+  - stage: SCA_Agent_Scan
+    displayName: 'Veracode SCA Agent-Based Scan'
+    dependsOn: []
+    jobs:
+      - job: SCAScan
+        displayName: 'srcclr scan against $(VERACODE_APP_PROFILE)'
+        steps:
+          - checkout: self
+
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+
+          - task: Bash@3
+            displayName: 'Install dependencies (for manifest resolution)'
+            inputs:
+              targetType: 'inline'
+              script: npm ci
+
+          - task: Bash@3
+            displayName: 'Run Veracode SCA (SourceClear agent)'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                curl -sSL https://download.sourceclear.com/ci.sh \
+                  | bash -s -- scan \
+                      --update-advisor \
+                      --allow-dirty \
+                      --recursive
+            env:
+              SRCCLR_API_TOKEN: $(srcclr-api-token)
+              SRCCLR_WORKSPACE_SLUG: $(VERACODE_APP_PROFILE)
+              SRCCLR_FAIL_ON_CVSS: '7'   # fail build on High+ (CVSS >= 7.0)
+
+# -----------------------------------------------------------------------------
+# Stage 4: Pull policy-violating findings via REST API and create ADO Bugs
+#          Runs even when SAST stage failed on policy.
+# -----------------------------------------------------------------------------
+  - stage: Import_Flaws
+    displayName: 'Import Veracode Flaws to Azure Boards'
+    dependsOn: SAST_Policy_Scan
+    condition: succeededOrFailed()
+    jobs:
+      - job: FlawImporter
+        displayName: 'REST API -> az boards work-item create'
+        steps:
+          - checkout: none
+
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: '3.11'
+
+          - task: Bash@3
+            displayName: 'Fetch findings from Veracode REST API'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                pip install --quiet veracode-api-signing requests
+                python - <<'PY' > findings.json
+                import os, sys, requests
+                from veracode_api_signing.plugin_requests import RequestsAuthPluginVeracodeHMAC
+
+                app = os.environ["APP_PROFILE"]
+                auth = RequestsAuthPluginVeracodeHMAC()
+
+                # 1) Resolve app GUID by exact name
+                r = requests.get(
+                    "https://api.veracode.com/appsec/v1/applications",
+                    params={"name": app},
+                    auth=auth, timeout=60,
+                )
+                r.raise_for_status()
+                apps = r.json().get("_embedded", {}).get("applications", [])
+                match = next((a for a in apps if a["profile"]["name"] == app), None)
+                if not match:
+                    print(f"App profile '{app}' not found", file=sys.stderr); sys.exit(1)
+                guid = match["guid"]
+
+                # 2) Pull policy-violating static findings from the latest scan
+                r = requests.get(
+                    f"https://api.veracode.com/appsec/v2/applications/{guid}/findings",
+                    params={
+                        "scan_type": "STATIC",
+                        "violates_policy": "TRUE",
+                        "size": 500,
+                    },
+                    auth=auth, timeout=120,
+                )
+                r.raise_for_status()
+                print(r.text)
+                PY
+            env:
+              APP_PROFILE: $(VERACODE_APP_PROFILE)
+              VERACODE_API_KEY_ID: $(veracode-api-id)
+              VERACODE_API_KEY_SECRET: $(veracode-api-key)
+
+          - task: Bash@3
+            displayName: 'Create Azure Boards Bugs from findings'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                az devops configure --defaults \
+                  organization="$(System.CollectionUri)" \
+                  project="$(System.TeamProject)"
+
+                COUNT=$(jq '._embedded.findings | length // 0' findings.json)
+                echo "Importing $COUNT policy-violating findings..."
+
+                jq -c '._embedded.findings[]?' findings.json | while read -r f; do
+                  cwe_id=$(echo "$f"  | jq -r '.finding_details.cwe.id // "UNKNOWN"')
+                  cwe_nm=$(echo "$f"  | jq -r '.finding_details.cwe.name // "Veracode finding"')
+                  sev=$(echo    "$f"  | jq -r '.finding_details.severity // 0')
+                  file=$(echo   "$f"  | jq -r '.finding_details.file_path // "unknown"')
+                  line=$(echo   "$f"  | jq -r '.finding_details.file_line_number // 0')
+                  desc=$(echo   "$f"  | jq -r '.description // .finding_details.cwe.name')
+
+                  title="Veracode CWE-${cwe_id}: ${cwe_nm} (${file}:${line})"
+                  body="<p><b>App:</b> $(VERACODE_APP_PROFILE)<br/>"
+                  body+="<b>Branch:</b> $(BRANCH_NAME)<br/>"
+                  body+="<b>Severity:</b> ${sev}<br/>"
+                  body+="<b>File:</b> ${file}:${line}</p><hr/><p>${desc}</p>"
+
+                  az boards work-item create \
+                    --title "$title" \
+                    --type "Bug" \
+                    --description "$body" \
+                    --fields "System.Tags=veracode;veracode-policy;$(BRANCH_NAME)" \
+                    --output none
+                done
+                echo "Flaw import complete."
+            env:
+              AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)

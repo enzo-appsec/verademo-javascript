@@ -1,0 +1,218 @@
+# =============================================================================
+# Veracode Policy Scan pipeline for verademo-javascript
+# Flavor: Veracode Azure DevOps Extension (Veracode@3 + SCA + Flaw Importer)
+# Docs:   https://docs.veracode.com/r/Azure_DevOps_Extension
+#
+# Prerequisites in Azure DevOps:
+#   1. Install the "Veracode" extension from the marketplace.
+#      https://marketplace.visualstudio.com/items?itemName=Veracode.veracode-vsts
+#   2. Create a service connection of type "Veracode" (Project Settings ->
+#      Service connections -> New -> Veracode). The exact name is supplied via
+#      the variable VeracodeServiceConnection in the Veracode-Credentials group
+#      (see below) so the YAML stays portable across ADO projects.
+#   3. Create a variable group "Veracode-Credentials" containing:
+#        - VeracodeServiceConnection (string, the ADO service-connection name)
+#        - srcclr-api-token          (Veracode SCA agent token, marked secret)
+#        - veracode-api-id           (only needed if you swap service connection for raw creds)
+#        - veracode-api-key          (ditto, marked secret)
+#   4. Create three app profiles in the Veracode platform:
+#        - verademo-javascript-dev
+#        - verademo-javascript-integration
+#        - verademo-javascript-prod
+#      Attach the appropriate policy to each (e.g. stricter on -prod).
+#   5. Grant the build service "Edit work items in this node" on the target
+#      Area Path so the Flaw Importer can create Bugs.
+# =============================================================================
+
+trigger:
+  batch: true
+  branches:
+    include:
+      - prod
+      - integration
+      - dev
+  paths:
+    exclude:
+      - '**/*.md'
+      - 'docs/**'
+
+pr: none   # policy scans run on push only, not on PRs
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: Veracode-Credentials
+
+  - name: BRANCH_NAME
+    value: $(Build.SourceBranchName)
+
+  # Branch -> Veracode app profile mapping (compile-time)
+  - ${{ if eq(variables['Build.SourceBranchName'], 'prod') }}:
+    - name: VERACODE_APP_PROFILE
+      value: 'verademo-javascript-prod'
+  - ${{ if eq(variables['Build.SourceBranchName'], 'integration') }}:
+    - name: VERACODE_APP_PROFILE
+      value: 'verademo-javascript-integration'
+  - ${{ if eq(variables['Build.SourceBranchName'], 'dev') }}:
+    - name: VERACODE_APP_PROFILE
+      value: 'verademo-javascript-dev'
+
+  - name: ARTIFACT_NAME
+    value: 'app-package'
+  - name: ZIP_NAME
+    value: 'verademo-javascript.zip'
+
+stages:
+
+# -----------------------------------------------------------------------------
+# Stage 1: Build & package the upload artifact
+# -----------------------------------------------------------------------------
+  - stage: Build
+    displayName: 'Build & Package'
+    jobs:
+      - job: Package
+        displayName: 'npm ci + zip for Veracode'
+        steps:
+          - checkout: self
+            persistCredentials: true
+
+          - task: NodeTool@0
+            displayName: 'Use Node.js 20'
+            inputs:
+              versionSpec: '20.x'
+
+          - task: Bash@3
+            displayName: 'Install dependencies (npm ci)'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                npm ci --omit=dev=false   # keep dev deps out of fail; ensure full tree resolves
+
+          # Veracode JS static analysis requires node_modules + source.
+          # https://docs.veracode.com/r/compilation_javascript
+          - task: Bash@3
+            displayName: 'Zip upload artifact'
+            inputs:
+              targetType: 'inline'
+              script: |
+                set -euo pipefail
+                mkdir -p "$(Build.ArtifactStagingDirectory)"
+                zip -r "$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)" \
+                  app.js \
+                  bin/ \
+                  routes/ \
+                  views/ \
+                  src-app/ \
+                  package.json \
+                  package-lock.json \
+                  node_modules/ \
+                  -x "node_modules/.cache/*" "**/*.test.js"
+                ls -lh "$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)"
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Publish app-package artifact'
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/$(ZIP_NAME)'
+              artifact: '$(ARTIFACT_NAME)'
+
+# -----------------------------------------------------------------------------
+# Stage 2: SAST Policy Scan (Upload and Scan, blocks build on policy fail)
+# -----------------------------------------------------------------------------
+  - stage: SAST_Policy_Scan
+    displayName: 'Veracode SAST Policy Scan'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - job: UploadAndScan
+        displayName: 'Upload to $(VERACODE_APP_PROFILE)'
+        timeoutInMinutes: 120
+        steps:
+          - checkout: none
+
+          - task: DownloadPipelineArtifact@2
+            displayName: 'Download app-package'
+            inputs:
+              artifact: '$(ARTIFACT_NAME)'
+              path: '$(Pipeline.Workspace)/$(ARTIFACT_NAME)'
+
+          - task: Veracode@3
+            displayName: 'Veracode Upload and Scan'
+            inputs:
+              ConnectionDetailsSelection: 'Service Connection'
+              AnalysisService: $(VeracodeServiceConnection)
+              veracodeAppProfile: '$(VERACODE_APP_PROFILE)'
+              version: '$(Build.BuildNumber)-$(BRANCH_NAME)'
+              filepath: '$(Pipeline.Workspace)/$(ARTIFACT_NAME)/$(ZIP_NAME)'
+              createProfile: false
+              failBuildOnPolicyFail: true
+              importResults: true
+              failBuildIfUploadAndScanBuildExists: false
+              maximumWaitTime: '120'   # minutes
+
+# -----------------------------------------------------------------------------
+# Stage 3: SCA Agent-Based Scan (runs in parallel with SAST)
+# -----------------------------------------------------------------------------
+  - stage: SCA_Agent_Scan
+    displayName: 'Veracode SCA Agent-Based Scan'
+    dependsOn: []   # empty -> runs in parallel with SAST
+    jobs:
+      - job: SCAScan
+        displayName: 'srcclr scan against $(VERACODE_APP_PROFILE)'
+        steps:
+          - checkout: self
+
+          - task: NodeTool@0
+            inputs:
+              versionSpec: '20.x'
+
+          - task: Bash@3
+            displayName: 'Install dependencies (for accurate manifest resolution)'
+            inputs:
+              targetType: 'inline'
+              script: npm ci
+
+          - task: Veracode-SCA@1
+            displayName: 'Run Veracode SCA'
+            inputs:
+              WorkspaceName: '$(VERACODE_APP_PROFILE)'
+              LinkProject: true
+              CreateIssues: true
+              FailBuildOnVulnerabilities: true
+              FailBuildAboveSeverity: 'High'
+            env:
+              SRCCLR_API_TOKEN: $(srcclr-api-token)
+
+# -----------------------------------------------------------------------------
+# Stage 4: Import flaws into Azure Boards as work items
+#          Runs even when SAST stage failed the build on policy.
+# -----------------------------------------------------------------------------
+  - stage: Import_Flaws
+    displayName: 'Import Veracode Flaws to Azure Boards'
+    dependsOn: SAST_Policy_Scan
+    condition: succeededOrFailed()
+    jobs:
+      - job: FlawImporter
+        displayName: 'Veracode Flaw Importer'
+        steps:
+          - checkout: self
+            persistCredentials: true
+
+          - task: Veracode Flaw Importer@3
+            displayName: 'Import policy-violating flaws'
+            inputs:
+              ConnectionDetailsSelection: 'Service Connection'
+              AnalysisService: $(VeracodeServiceConnection)
+              veracodeAppProfile: '$(VERACODE_APP_PROFILE)'
+              sandboxName: ''     # blank = policy scan, not a sandbox
+              importType: 'Open and reopen flaws not previously imported'
+              flawImportLimit: '1000'
+              workItemType: 'Bug'
+              addAreaPath: true
+              areaPath: '$(System.TeamProject)'
+              addIterationPath: false
+              addTags: true
+              tags: 'veracode;veracode-policy;$(BRANCH_NAME)'
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)
